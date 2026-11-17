@@ -52,7 +52,7 @@
     <input id="max" type="number" min="1" step="1" placeholder="Ingrédients max" aria-label="Nombre maximal d'ingrédients" style="flex:0 0 175px">
   </div>
 
-  <p class="aide muted">Plusieurs recherches : une par ligne (10 au plus), chaque ligne a sa section de résultats.</p>
+  <p class="aide muted">Plusieurs recherches : une par ligne (20 au plus), chaque ligne a sa section de résultats.</p>
   <p id="avert" class="avert" hidden></p>
 
   <div id="resultats"></div>
@@ -92,7 +92,7 @@
 </main>
 
 <script>
-const SIZE = 25, MAX_LIGNES = 10;
+const SIZE = 25, MAX_LIGNES = 20;
 let timer = null, sort = 'nom', dir = 'asc';
 const dateCourte = v => v ? String(v).slice(0, 10) : '';
 const fr = n => n.toLocaleString('fr-FR');
@@ -113,7 +113,7 @@ async function api(url) {
   return r.json();
 }
 
-/** Lignes de la zone de saisie : sans les lignes vides ni les doublons, 10 au plus. Aucune ligne = toutes les formules. */
+/** Lignes de la zone de saisie : sans les lignes vides ni les doublons, 20 au plus. Aucune ligne = toutes les formules. */
 function lignesSaisies() {
   const vues = new Set(), lignes = [];
   for (const brut of $('q').value.split(/\r?\n/)) {
