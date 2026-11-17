@@ -13,11 +13,16 @@
   body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, sans-serif; }
   main { max-width: 1000px; margin: 0 auto; padding: 24px 16px; }
   h1 { font-size: 22px; margin: 0 0 16px; }
-  .filters { display:flex; gap:8px; }
+  .filters { display:flex; gap:8px; flex-wrap:wrap; align-items:flex-start; }
   .filters select { flex:0 0 180px; }
-  .filters input { flex:1; }
-  select, input { width:100%; padding:10px 12px; font:inherit; color:inherit; background:var(--bg);
+  .filters textarea { flex:1 1 260px; min-width:0; }
+  select, input, textarea { width:100%; padding:10px 12px; font:inherit; color:inherit; background:var(--bg);
           border:1px solid var(--line); border-radius:8px; }
+  textarea { resize:vertical; line-height:1.4; max-height:13em; min-height:42px; display:block; }
+  .aide { margin:6px 0 0; font-size:13px; }
+  .avert { margin:6px 0 0; font-size:13px; color:#b3261e; font-weight:600; }
+  .res + .res { border-top:1px solid var(--line); margin-top:20px; padding-top:4px; }
+  .titre { font-weight:700; word-break:break-all; }
   table { width:100%; border-collapse: collapse; margin-top:16px; }
   th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); }
   th { color:var(--muted); font-weight:600; font-size:13px; }
@@ -43,25 +48,33 @@
   <p class="muted" style="margin:-8px 0 12px;font-size:13px"><span id="moi"></span> <button id="logout" type="button" style="padding:3px 10px;font-size:13px">Se déconnecter</button></p>
   <div class="filters">
     <select id="source" aria-label="Source"><option value="">Toutes les sources</option></select>
-    <input id="q" type="search" placeholder="Nom ou code (jokers SQL : toto% = commence par toto, %toto, t_to)" autofocus>
-    <input id="max" type="number" min="1" step="1" placeholder="Ingrédients max" aria-label="Nombre maximal d'ingrédients" style="flex:0 0 150px">
+    <textarea id="q" rows="1" aria-label="Recherches, une par ligne" placeholder="Nom ou code. Une recherche par ligne (jokers SQL : toto% = commence par toto, %toto, t_to)" autofocus></textarea>
+    <input id="max" type="number" min="1" step="1" placeholder="Ingrédients max" aria-label="Nombre maximal d'ingrédients" style="flex:0 0 175px">
   </div>
 
-  <div class="bar" style="margin-top:12px">
-    <p id="nb" class="nb" role="status" aria-live="polite"></p>
-    <span class="pager"><span class="pg-count muted"></span> <button class="pg-prev">Précédent</button> <button class="pg-next">Suivant</button></span>
-  </div>
+  <p class="aide muted">Plusieurs recherches : une par ligne (10 au plus), chaque ligne a sa section de résultats.</p>
+  <p id="avert" class="avert" hidden></p>
 
-  <div class="tablewrap">
-    <table>
-      <thead><tr><th class="sortable" data-sort="code">Code</th><th class="sortable" data-sort="nom">Libellé</th><th>Source</th><th>Application</th><th class="num">Ingrédients</th><th class="num sortable" data-sort="prix">Prix</th><th class="num sortable" data-sort="modif">Dernière modification</th><th>Vendue</th><th class="num">Total vendu</th><th class="num">Prix moyen vendu</th><th class="num">Coût prod. moyen</th></tr></thead>
-      <tbody id="rows"></tbody>
-    </table>
-  </div>
-  <div class="bar">
-    <span class="pg-count muted"></span>
-    <span><button class="pg-prev">Précédent</button> <button class="pg-next">Suivant</button></span>
-  </div>
+  <div id="resultats"></div>
+
+  <template id="tpl">
+    <section class="res">
+      <div class="bar" style="margin-top:12px">
+        <p class="nb" role="status" aria-live="polite"><span class="titre" hidden></span><span class="nbtxt"></span></p>
+        <span class="pager"><span class="pg-count muted"></span> <button class="pg-prev">Précédent</button> <button class="pg-next">Suivant</button></span>
+      </div>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th class="sortable" data-sort="code">Code</th><th class="sortable" data-sort="nom">Libellé</th><th>Source</th><th>Application</th><th class="num">Ingrédients</th><th class="num sortable" data-sort="prix">Prix</th><th class="num sortable" data-sort="modif">Dernière modification</th><th>Vendue</th><th class="num">Total vendu</th><th class="num">Prix moyen vendu</th><th class="num">Coût prod. moyen</th></tr></thead>
+          <tbody class="rows"></tbody>
+        </table>
+      </div>
+      <div class="bar">
+        <span class="pg-count muted"></span>
+        <span><button class="pg-prev">Précédent</button> <button class="pg-next">Suivant</button></span>
+      </div>
+    </section>
+  </template>
 
   <section id="detail" hidden>
     <h2 id="d-title" style="font-size:18px;margin:0 0 4px"></h2>
@@ -79,10 +92,12 @@
 </main>
 
 <script>
-const SIZE = 25;
-let page = 0, total = 0, timer = null, sort = 'nom', dir = 'asc';
+const SIZE = 25, MAX_LIGNES = 10;
+let timer = null, sort = 'nom', dir = 'asc';
 const dateCourte = v => v ? String(v).slice(0, 10) : '';
+const fr = n => n.toLocaleString('fr-FR');
 const $ = id => document.getElementById(id);
+const sections = new Map();     // ligne saisie -> section (son tableau, sa page, son total)
 
 function cell(text, cls) {
   const td = document.createElement('td');
@@ -98,11 +113,52 @@ async function api(url) {
   return r.json();
 }
 
-async function load() {
-  const q = $('q').value.trim();
-  const data = await api('/api/formules?q=' + encodeURIComponent(q) + '&source=' + encodeURIComponent($('source').value) + '&maxLignes=' + encodeURIComponent($('max').value || 0) + '&sort=' + sort + '&dir=' + dir + '&page=' + page + '&size=' + SIZE);
-  total = data.total;
-  const body = $('rows');
+/** Lignes de la zone de saisie : sans les lignes vides ni les doublons, 10 au plus. Aucune ligne = toutes les formules. */
+function lignesSaisies() {
+  const vues = new Set(), lignes = [];
+  for (const brut of $('q').value.split(/\r?\n/)) {
+    const l = brut.trim();
+    if (l && !vues.has(l)) { vues.add(l); lignes.push(l); }
+  }
+  const trop = lignes.length > MAX_LIGNES;
+  $('avert').hidden = !trop;
+  if (trop) $('avert').textContent = 'Seules les ' + MAX_LIGNES + ' premières lignes sont recherchées (' + lignes.length + ' saisies).';
+  return lignes.length ? lignes.slice(0, MAX_LIGNES) : [''];
+}
+
+function creerSection(ligne) {
+  const el = document.getElementById('tpl').content.firstElementChild.cloneNode(true);
+  const sec = { ligne, el, page: 0, total: 0, seq: 0 };
+  el.querySelectorAll('th.sortable').forEach(th => {
+    th.dataset.l = th.textContent;
+    th.addEventListener('click', () => {
+      const c = th.dataset.sort;
+      dir = (sort === c && dir === 'asc') ? 'desc' : (sort === c ? 'asc' : (c === 'modif' ? 'desc' : 'asc'));
+      sort = c;
+      recharger();                                    // le tri vaut pour toutes les sections
+    });
+  });
+  el.querySelectorAll('.pg-prev').forEach(b => { b.onclick = () => { sec.page--; charger(sec); }; });
+  el.querySelectorAll('.pg-next').forEach(b => { b.onclick = () => { sec.page++; charger(sec); }; });
+  return sec;
+}
+
+async function charger(sec) {
+  const monRang = ++sec.seq;                          // une reponse arrivee en retard est ignoree
+  const url = '/api/formules?q=' + encodeURIComponent(sec.ligne) + '&source=' + encodeURIComponent($('source').value)
+      + '&maxLignes=' + encodeURIComponent($('max').value || 0) + '&sort=' + sort + '&dir=' + dir
+      + '&page=' + sec.page + '&size=' + SIZE;
+  const el = sec.el;
+  let data;
+  try {
+    data = await api(url);
+  } catch (e) {
+    if (monRang === sec.seq) el.querySelector('.nbtxt').textContent = e.message;
+    return;
+  }
+  if (monRang !== sec.seq) return;
+  sec.total = data.total;
+  const body = el.querySelector('.rows');
   body.replaceChildren();
   for (const f of data.items) {
     const tr = document.createElement('tr');
@@ -114,16 +170,46 @@ async function load() {
     tr.onclick = () => showDetail(f.FORMULE_KEY);
     body.append(tr);
   }
-  const from = total ? page * SIZE + 1 : 0, to = Math.min((page + 1) * SIZE, total);
-  const fr = n => n.toLocaleString('fr-FR');
-  $('nb').textContent = total === 0 ? 'Aucune formule ne correspond à la recherche'
-      : fr(total) + (total === 1 ? ' formule correspond' : ' formules correspondent') + ' à la recherche';
-  document.querySelectorAll('.pg-count').forEach(e => { e.textContent = fr(from) + ' à ' + fr(to) + ' sur ' + fr(total); });
-  document.querySelectorAll('th.sortable').forEach(th => {
-    th.textContent = th.textContent.replace(/ [▲▼]$/, '') + (th.dataset.sort === sort ? (dir === 'asc' ? ' ▲' : ' ▼') : '');
-  });
-  document.querySelectorAll('.pg-prev').forEach(b => { b.disabled = page === 0; });
-  document.querySelectorAll('.pg-next').forEach(b => { b.disabled = (page + 1) * SIZE >= total; });
+  const from = sec.total ? sec.page * SIZE + 1 : 0, to = Math.min((sec.page + 1) * SIZE, sec.total);
+  el.querySelector('.nbtxt').textContent = sec.total === 0 ? 'Aucune formule ne correspond à la recherche'
+      : fr(sec.total) + (sec.total === 1 ? ' formule correspond' : ' formules correspondent') + ' à la recherche';
+  el.querySelectorAll('.pg-count').forEach(e => { e.textContent = fr(from) + ' à ' + fr(to) + ' sur ' + fr(sec.total); });
+  el.querySelectorAll('.pg-prev').forEach(b => { b.disabled = sec.page === 0; });
+  el.querySelectorAll('.pg-next').forEach(b => { b.disabled = (sec.page + 1) * SIZE >= sec.total; });
+}
+
+function majEntetes() {
+  const multi = sections.size > 1;
+  for (const sec of sections.values()) {
+    const t = sec.el.querySelector('.titre');
+    t.hidden = !multi;
+    t.textContent = multi ? (sec.ligne ? '« ' + sec.ligne + ' » : ' : 'Toutes les formules : ') : '';
+    sec.el.querySelectorAll('th.sortable').forEach(th => {
+      th.textContent = th.dataset.l + (th.dataset.sort === sort ? (dir === 'asc' ? ' ▲' : ' ▼') : '');
+    });
+  }
+}
+
+/** Aligne les sections sur les lignes saisies : une ligne inchangee garde sa section (et sa page), seules les nouvelles sont chargees. */
+function synchroniser() {
+  const lignes = lignesSaisies();
+  for (const [ligne, sec] of [...sections]) {
+    if (!lignes.includes(ligne)) { sec.seq++; sec.el.remove(); sections.delete(ligne); }
+  }
+  const conteneur = $('resultats'), nouvelles = [];
+  for (const ligne of lignes) {
+    let sec = sections.get(ligne);
+    if (!sec) { sec = creerSection(ligne); sections.set(ligne, sec); nouvelles.push(sec); }
+    conteneur.append(sec.el);                         // remet les sections dans l'ordre des lignes
+  }
+  majEntetes();
+  nouvelles.forEach(charger);
+}
+
+/** Filtre ou tri modifie : toutes les sections repartent de la premiere page. */
+function recharger() {
+  majEntetes();
+  for (const sec of sections.values()) { sec.page = 0; charger(sec); }
 }
 
 async function showDetail(key) {
@@ -152,23 +238,22 @@ async function showDetail(key) {
   $('detail').scrollIntoView({ behavior: 'smooth' });
 }
 
-$('q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { page = 0; load(); }, 250); });
-$('max').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { page = 0; load(); }, 400); });
-$('source').addEventListener('change', () => { page = 0; load(); });
-document.querySelectorAll('th.sortable').forEach(th => th.addEventListener('click', () => {
-  const s = th.dataset.sort;
-  dir = (sort === s && dir === 'asc') ? 'desc' : (sort === s ? 'asc' : (s === 'modif' ? 'desc' : 'asc'));
-  sort = s; page = 0; load();
-}));
-document.querySelectorAll('.pg-prev').forEach(b => { b.onclick = () => { page--; load(); }; });
-document.querySelectorAll('.pg-next').forEach(b => { b.onclick = () => { page++; load(); }; });
+function ajusterHauteur() {
+  const q = $('q');
+  q.style.height = 'auto';
+  q.style.height = Math.min(q.scrollHeight + 2, 210) + 'px';
+}
+$('q').addEventListener('input', () => { ajusterHauteur(); clearTimeout(timer); timer = setTimeout(synchroniser, 400); });
+$('q').addEventListener('keydown', e => { if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); synchroniser(); } });
+$('max').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(recharger, 400); });
+$('source').addEventListener('change', recharger);
 api('/api/me').then(m => { $('moi').textContent = m.login; if (m.admin) $('lien-comptes').hidden = false; }).catch(() => {});
 $('logout').onclick = async () => {
   try { await fetch('/api/logout', { method: 'POST', headers: { 'X-Requested-With': 'formulaone' } }); } catch (e) { /* on quitte quand meme */ }
   location.replace('/login.html');
 };
 api('/api/formules/sources').then(list => { for (const v of list) { const o = document.createElement('option'); o.value = v; o.textContent = v; $('source').append(o); } }).catch(() => {});
-load().catch(e => { $('nb').textContent = e.message; });
+synchroniser();
 </script>
 </body>
 </html>
