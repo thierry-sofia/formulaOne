@@ -24,14 +24,29 @@ public class FormuleRepository {
     }
 
     /**
-     * Motif LIKE de la recherche. Si la saisie contient un joker SQL (% ou _), elle est utilisee telle quelle
-     * ("toto%" = commence par toto, "%toto" = finit par toto, "t_to" = un caractere quelconque).
-     * Sinon, recherche "contient" (%saisie%). Dans les deux cas, [ et \ restent litteraux.
+     * Motif LIKE de la recherche.
+     * <ul>
+     *   <li>Saisie avec un joker SQL (% ou _) : utilisee telle quelle ("toto%" = commence par toto,
+     *       "%toto" = finit par toto, "t_to" = un caractere quelconque).</li>
+     *   <li>Saisie sans joker : "contient" (%saisie%), sauf ancrage explicite : "^" en tete = debut du texte,
+     *       "$" en fin = fin du texte. "toto$" = finit par toto, "^toto" = commence par toto,
+     *       "^toto$" = exactement toto.</li>
+     * </ul>
+     * Les ancres ^ et $ sont retirees du motif (un $ final est donc toujours une ancre). [ et \ restent litteraux.
      */
     static String likePattern(String q) {
-        String escaped = q.replace("\\", "\\\\").replace("[", "\\[");
-        boolean joker = q.indexOf('%') >= 0 || q.indexOf('_') >= 0;
-        return joker ? escaped : "%" + escaped + "%";
+        boolean debut = q.startsWith("^");
+        String corps = debut ? q.substring(1) : q;
+        boolean fin = corps.endsWith("$");
+        if (fin) {
+            corps = corps.substring(0, corps.length() - 1);
+        }
+        String escaped = corps.replace("\\", "\\\\").replace("[", "\\[");
+        boolean joker = corps.indexOf('%') >= 0 || corps.indexOf('_') >= 0;
+        if (joker) {
+            return escaped;
+        }
+        return (debut ? "" : "%") + escaped + (fin ? "" : "%");
     }
 
     /** Sources distinctes (liste deroulante), sans les espaces de remplissage des colonnes CHAR. */
