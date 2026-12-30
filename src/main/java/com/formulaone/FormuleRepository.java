@@ -59,6 +59,19 @@ public class FormuleRepository {
     }
 
     /**
+     * Pour chaque source : nombre de formules et date de la formule la plus recente (LAST_MODIFICATION), c'est-a-dire
+     * la derniere formule recuperee. Les memes restrictions de sources que la recherche s'appliquent.
+     */
+    public List<Map<String, Object>> sourcesDates(Collection<String> autorisees) {
+        List<Object> params = new ArrayList<>();
+        String filtre = clauseSources(autorisees, params);
+        return jdbc.queryForList(
+                "SELECT RTRIM(SOURCE) AS SOURCE, COUNT(*) AS NB, MAX(LAST_MODIFICATION) AS DERNIERE"
+                        + " FROM dbo.FORMULE WHERE SOURCE IS NOT NULL" + filtre + " GROUP BY RTRIM(SOURCE) ORDER BY 1",
+                params.toArray());
+    }
+
+    /**
      * Restriction aux sources autorisees d'un compte (null = aucune restriction). Les valeurs passent par des
      * parametres JDBC ; seul le nombre de "?" est ecrit dans le SQL.
      */

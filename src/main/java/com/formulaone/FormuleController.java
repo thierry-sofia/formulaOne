@@ -72,6 +72,12 @@ public class FormuleController {
         return repo.sources(autorisees(auth));
     }
 
+    /** Derniere formule recuperee et nombre de formules, par source. */
+    @GetMapping("/sources/dates")
+    public List<Map<String, Object>> sourcesDates(Authentication auth) {
+        return repo.sourcesDates(autorisees(auth));
+    }
+
     /** Recherche paginee par libelle ou code de formule, filtree par source si elle est donnee. */
     @GetMapping
     public Map<String, Object> search(@RequestParam(defaultValue = "") String q,

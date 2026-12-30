@@ -52,6 +52,10 @@
     <input id="max" type="number" min="1" step="1" placeholder="Ingrédients max" aria-label="Nombre maximal d'ingrédients" style="flex:0 0 175px">
   </div>
 
+  <details class="aide muted" id="dates-sources" hidden>
+    <summary>Dernière récupération par source</summary>
+    <table id="dates-tab" style="margin-top:6px;font-size:13px"><thead><tr><th>Source</th><th class="num">Formules</th><th class="num">Dernière formule récupérée</th></tr></thead><tbody></tbody></table>
+  </details>
   <p class="aide muted">Plusieurs recherches : une par ligne (20 au plus), chaque ligne a sa section de résultats.</p>
   <p id="avert" class="avert" hidden></p>
 
@@ -253,6 +257,17 @@ $('logout').onclick = async () => {
   location.replace('/login.html');
 };
 api('/api/formules/sources').then(list => { for (const v of list) { const o = document.createElement('option'); o.value = v; o.textContent = v; $('source').append(o); } }).catch(() => {});
+api('/api/formules/sources/dates').then(list => {
+  const corps = document.querySelector('#dates-tab tbody');
+  for (const r of list) {
+    const tr = document.createElement('tr');
+    for (const [txt, cls] of [[r.SOURCE, ''], [r.NB, 'num'], [dateCourte(r.DERNIERE) || '?', 'num']]) {
+      const td = document.createElement('td'); td.textContent = txt; if (cls) td.className = cls; tr.append(td);
+    }
+    corps.append(tr);
+  }
+  $('dates-sources').hidden = list.length === 0;
+}).catch(() => {});
 synchroniser();
 </script>
 </body>

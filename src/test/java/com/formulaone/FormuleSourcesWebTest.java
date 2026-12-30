@@ -105,6 +105,16 @@ class FormuleSourcesWebTest {
     }
 
     @Test
+    void datesParSourceRestreintesAuCompte() throws Exception {
+        when(repo.sourcesDates(any())).thenReturn(List.of(Map.of("SOURCE", "BIS", "NB", 3, "DERNIERE", "2026-11-21")));
+        mvc.perform(get("/api/formules/sources/dates").session(TestAuth.connecter(mvc, "alice", "motdepasse-1"))).andExpect(status().isOk());
+        ArgumentCaptor<java.util.Collection<String>> captor = ArgumentCaptor.forClass(java.util.Collection.class);
+        verify(repo).sourcesDates(captor.capture());
+        org.junit.jupiter.api.Assertions.assertEquals(Set.of("BIS"), Set.copyOf(captor.getValue()));
+        mvc.perform(get("/api/formules/sources/dates")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void listeDesSourcesRestreinte() throws Exception {
         when(repo.sources(any())).thenReturn(List.of("BIS"));
         mvc.perform(get("/api/formules/sources").session(TestAuth.connecter(mvc, "alice", "motdepasse-1"))).andExpect(status().isOk());
